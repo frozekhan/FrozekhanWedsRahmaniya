@@ -85,6 +85,25 @@
   .reveal { opacity:0; transform:translateY(30px); transition:opacity .9s ease, transform .9s ease; }
   .reveal.show { opacity:1; transform:none; }
 
+  /* Wishes */
+  .wish-card { max-width:520px; margin:0 auto; background:#fff; border:1px solid var(--gold); border-radius:18px; padding:24px 20px; box-shadow:0 6px 18px rgba(0,0,0,.08); text-align:left; }
+  .wish-card label { display:block; font-size:.82rem; font-weight:500; margin:0 0 6px 4px; color:var(--maroon); }
+  .wish-card input[type=text], .wish-card textarea { width:100%; font:inherit; font-size:.95rem; color:var(--ink); background:var(--cream); border:1px solid #e3cf9b; border-radius:12px; padding:12px 14px; outline:none; transition:border-color .2s, box-shadow .2s; }
+  .wish-card textarea { min-height:120px; resize:vertical; }
+  .wish-card input:focus, .wish-card textarea:focus { border-color:var(--gold); box-shadow:0 0 0 3px rgba(201,162,75,.25); }
+  .wish-card .row { margin-bottom:16px; }
+  .wish-card .count { text-align:right; font-size:.72rem; color:#9a8a8a; margin-top:4px; }
+  .wish-card .btn { width:100%; border:none; cursor:pointer; font:inherit; font-weight:500; margin-top:4px; }
+  .wish-card .btn:disabled { opacity:.6; cursor:wait; transform:none; }
+  .wish-msg { margin-top:14px; font-size:.9rem; text-align:center; min-height:1.2em; }
+  .wish-msg.err { color:#b3261e; }
+  .wish-thanks { display:none; text-align:center; padding:12px 6px; }
+  .wish-thanks .big { font-size:2.4rem; display:inline-block; animation:beat 1.8s ease-in-out infinite; }
+  .wish-thanks h3 { font-family:'Playfair Display',serif; color:var(--maroon); margin:8px 0 6px; font-size:1.4rem; }
+  .wish-thanks p { font-weight:300; }
+  .wish-thanks button { margin-top:14px; background:none; border:1px solid var(--gold); color:var(--maroon); border-radius:24px; padding:8px 18px; font:inherit; font-size:.85rem; cursor:pointer; }
+  .hp { position:absolute; left:-9999px; }
+
   footer { padding:30px 20px; font-size:.85rem; color:#8a7a7a; }
   footer span { display:inline-block; animation:beat 1.8s ease-in-out infinite; }
 
@@ -586,6 +605,34 @@
   <iframe id="map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
 </section>
 
+<section class="reveal" id="wishes">
+  <h2>Send Your Wishes</h2>
+  <p style="font-weight:300;margin:-8px 0 22px;">Leave a blessing or a message for the couple 💛</p>
+  <div class="wish-card">
+    <form name="wishes" id="wishForm" method="POST" data-netlify="true" netlify-honeypot="bot-field">
+      <input type="hidden" name="form-name" value="wishes">
+      <p class="hp"><label>Leave this empty: <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
+      <div class="row">
+        <label for="wName">Your name</label>
+        <input type="text" id="wName" name="name" placeholder="e.g. Ayesha Khan" maxlength="60" required autocomplete="name">
+      </div>
+      <div class="row">
+        <label for="wWish">Your wishes for the couple</label>
+        <textarea id="wWish" name="wish" placeholder="Write your wishes here..." maxlength="500" required></textarea>
+        <div class="count"><span id="wCount">0</span>/500</div>
+      </div>
+      <button class="btn" type="submit" id="wBtn">Send Wishes 💌</button>
+      <p class="wish-msg" id="wMsg" role="status"></p>
+    </form>
+    <div class="wish-thanks" id="wThanks">
+      <div class="big">💛</div>
+      <h3>JazakAllah Khair!</h3>
+      <p>Your wishes have been sent to the couple.</p>
+      <button type="button" id="wAgain">Send another wish</button>
+    </div>
+  </div>
+</section>
+
 <footer id="footer"></footer>
 
 <script>
@@ -604,7 +651,11 @@
     mapLink: "https://maps.app.goo.gl/pm58HX56hmR1HqgV6",
     // Optional: to show a live embedded map instead of the card, paste the venue name + city here
     // (for example "Grand Hall, MG Road, Bengaluru"). Leave "" to use the tap-to-open card.
-    mapQuery: ""
+    mapQuery: "",
+
+    // Wishes saved to a Google Sheet: paste your Google Apps Script web app URL here (it ends with /exec).
+    // While this is empty, the wishes form sends wishes to Netlify instead.
+    wishScript: "https://script.google.com/macros/s/AKfycbwZHiwpw8VwkuDX0gvwyOeaekQDOhqEOSUKzG3gfuXvBqePsaWgrnLKa2mBjo2HFXCl/exec"
   };
   // =================================
 
@@ -687,6 +738,37 @@
       a.onfinish = () => h.remove();
     }
   });
+
+  // Wishes form: saved by Netlify Forms (visible later in the Netlify dashboard)
+  const wForm = document.getElementById("wishForm"), wBtn = document.getElementById("wBtn"),
+        wMsg = document.getElementById("wMsg"), wThanks = document.getElementById("wThanks"),
+        wWish = document.getElementById("wWish"), wCount = document.getElementById("wCount");
+  wWish.addEventListener("input", () => { wCount.textContent = wWish.value.length; });
+  wForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    wMsg.textContent = ""; wMsg.className = "wish-msg";
+    wBtn.disabled = true; wBtn.textContent = "Sending...";
+    try {
+      const body = new URLSearchParams(new FormData(wForm)).toString();
+      if (CONFIG.wishScript) {
+        // Google Apps Script answers with a redirect, so the reply can't be read; a network failure still throws.
+        await fetch(CONFIG.wishScript, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+      } else {
+        const res = await fetch("/", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+      }
+      wForm.style.display = "none"; wThanks.style.display = "block";
+      wForm.reset(); wCount.textContent = "0";
+    } catch (err) {
+      wMsg.textContent = "Sorry, your wish could not be sent. Please check your connection and try again.";
+      wMsg.className = "wish-msg err";
+    }
+    wBtn.disabled = false; wBtn.textContent = "Send Wishes 💌";
+  });
+  document.getElementById("wAgain").addEventListener("click", () => {
+    wThanks.style.display = "none"; wForm.style.display = "block";
+  });
+
 </script>
 </body>
 </html>
